@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Memory Flip Battle — Enhanced</title>
+<style>
+  :root{
+    --bg:#111;
+    --card-size: calc(min(22vmin, 90px));
+    --card-gap: 10px;
+    --accent: #7CE7C5;
+    --panel-bg: rgba(0,0,0,0.45);
+    --glass: rgba(255,255,255,0.03);
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:var(--bg);color:#eee}
+  body{display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px;background-size:cover;background-position:center;}
+  header{width:100%;max-width:1100px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+  h1{margin:0;font-size:1.1rem;letter-spacing:0.6px}
+  .controls{display:flex;gap:8px;align-items:center}
+  .btn{background:var(--panel-bg);border:1px solid rgba(255,255,255,0.06);padding:8px 12px;border-radius:10px;color:inherit;cursor:pointer}
+  .btn.primary{background:linear-gradient(90deg,#2dd4bf33,#60a5fa22);box-shadow:0 6px 18px rgba(0,0,0,0.5)}
+  .btn.small{padding:6px 8px;font-size:0.9rem}
+  .panel{background:var(--panel-bg);padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,0.04)}
+  .options{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  main{width:100%;max-width:1100px;display:flex;gap:16px;align-items:flex-start}
+  .left{flex:1;display:flex;flex-direction:column;gap:12px}
+  .right{width:300px;min-width:220px}
+  .status{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .scoreboard{display:flex;gap:8px;align-items:center}
+  .player{padding:8px;border-radius:8px;background:var(--glass);min-width:110px;text-align:center}
+  .player .name{font-weight:700}
+  .player.active{outline:2px solid rgba(124, 58, 237, 0.55);box-shadow:0 6px 18px rgba(124,58,237,0.08)}
+  .grid{display:grid;gap:var(--card-gap);justify-content:center}
+  /* responsive columns based on mode will be set via JS */
+  .card{
+    width:var(--card-size);height:var(--card-size);perspective:1000px;
+    position:relative;
+  }
+  .inner{
+    position:relative;width:100%;height:100%;transition:transform 450ms cubic-bezier(.2,.9,.3,1);transform-style:preserve-3d;border-radius:10px;
+    box-shadow:0 8px 20px rgba(0,0,0,0.6);
+    cursor:pointer;
+  }
+  .card.flipped .inner{transform:rotateY(180deg)}
+  .face{
+    position:absolute;inset:0;border-radius:10px;backface-visibility:hidden;display:flex;align-items:center;justify-content:center;font-size:1.6rem;
+  }
+  .front{background:linear-gradient(180deg,#1f2937,#111827);color:#fff;border:1px solid rgba(255,255,255,0.03)}
+  .back{transform:rotateY(180deg);background:linear-gradient(180deg,#fff,#f3f4f6);color:#111;border:1px solid rgba(0,0,0,0.06);font-size:1.6rem}
+  .controls-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .small-input{width:64px;padding:6px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+  .mutebtn{display:inline-flex;align-items:center;gap:8px}
+  footer{margin-top:18px;color:rgba(255,255,255,0.5);font-size:0.85rem}
+  /* modal */
+  .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(to bottom, rgba(0,0,0,0.6), rgba(0,0,0,0.6));z-index:30}
+  .dialog{width:96%;max-width:720px;background:linear-gradient(180deg,#0b1220ee,#071020cc);padding:18px;border-radius:12px;border:1px solid rgba(255,255,255,0.04)}
+  label{display:block;font-size:0.9rem;margin-bottom:6px}
+  .bg-previews{display:flex;gap:8px;flex-wrap:wrap}
+  .bg-swatch{width:64px;height:48px;border-radius:8px;border:2px solid rgba(255,255,255,0.04);cursor:pointer;display:flex;align-items:center;justify-content:center; font-size:0.8rem}
+  .bg-swatch.selected{outline:3px solid rgba(99,102,241,0.7)}
+  .uploader{display:flex;gap:8px;align-items:center}
+  .time-note{font-size:0.85rem;color:rgba(255,255,255,0.6)}
+  /* result */
+  .result{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:40}
+  .result.visible{display:flex}
+  .result-card{background:linear-gradient(180deg,#0b1220,#071020);padding:20px;border-radius:12px;border:1px solid rgba(255,255,255,0.04);text-align:center}
+  @media (max-width:700px){
+    .right{width:100%}
+    header{flex-direction:column;align-items:flex-start;gap:8px}
+    body{padding:12px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;align-items:center;gap:12px">
+    <h1>Memory Flip Battle — Enhanced</h1>
+    <div class="time-note">Two-player turn-based | Smooth flips | Upload background</div>
+  </div>
+  <div class="controls">
+    <button id="openSetup" class="btn small">Setup / Start</button>
+    <button id="restartBtn" class="btn small">Restart</button>
+    <div class="mutebtn panel" title="Mute / Unmute">
+      <label style="display:flex;gap:8px;align-items:center;cursor:pointer">
+        <input id="muteToggle" type="checkbox" style="transform:scale(1.1)"/>
+        <span style="font-size:0.95rem">Mute</span>
+      </label>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="left">
+    <div class="panel status">
+      <div class="scoreboard">
+        <div id="player1" class="player active"><div class="name">Player 1</div><div>Score: <span id="p1score">0</span></div></div>
+        <div id="player2" class="player"><div class="name">Player 2</div><div>Score: <span id="p2score">0</span></div></div>
+      </div>
+      <div style="margin-left:auto;display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        <div>Time left: <strong id="timerDisplay">--:--</strong></div>
+        <div>Pairs left: <strong id="pairsLeft">--</strong></div>
+      </div>
+    </div>
+
+    <div id="boardWrap" class="panel" style="min-height:280px;display:flex;align-items:center;justify-content:center">
+      <div id="grid" class="grid"></div>
+    </div>
+
+    <div style="display:flex;gap:8px;justify-content:center">
+      <div class="controls-row">
+        <button id="hintBtn" class="btn">Show Hint (brief)</button>
+        <button id="shuffleBtn" class="btn">Shuffle Remaining</button>
+      </div>
+    </div>
+  </div>
+
+  <aside class="right">
+    <div class="panel" style="display:flex;flex-direction:column;gap:12px">
+      <div>
+        <label>Mode</label>
+        <div class="options">
+          <label><input type="radio" name="mode" value="8" id="mode8"> 8 flips (4 pairs)</label>
+          <label><input type="radio" name="mode" value="16" id="mode16" checked> 16 flips (8 pairs)</label>
+        </div>
+      </div>
+
+      <div>
+        <label>Set Timer (seconds)</label>
+        <input id="timeInput" type="number" class="small-input" min="10" max="600" value="60" />
+        <div class="time-note">Suggested: 30s for 8 flips, 60s for 16 flips. You can change it.</div>
+      </div>
+
+      <div>
+        <label>Backgrounds</label>
+        <div class="bg-previews">
+          <div class="bg-swatch" data-bg="solid:#071124" style="background:linear-gradient(180deg,#071124,#041021)"></div>
+          <div class="bg-swatch" data-bg="solid:#0a1f2d" style="background:linear-gradient(180deg,#0a1f2d,#02202a)"></div>
+          <div class="bg-swatch" data-bg="pattern:geo" style="background:repeating-linear-gradient(45deg,#0b122033 0 10px,#07102000 10px 20px)"></div>
+          <div class="bg-swatch" data-bg="pattern:radial" style="background:radial-gradient(circle at 20% 20%, rgba(99,102,241,0.12), transparent 20%), linear-gradient(180deg,#031424,#041426)"></div>
+          <div class="bg-swatch" id="bgClear" data-bg="clear" style="display:flex;align-items:center;justify-content:center">Default</div>
+        </div>
+        <div style="margin-top:8px" class="uploader">
+          <input id="bgUpload" type="file" accept="image/*" />
+          <button id="bgRemove" class="btn small">Remove Upload</button>
+        </div>
+      </div>
+
+      <div>
+        <label>Sound / Options</label>
+        <div style="display:flex;gap:8px">
+          <button id="volLow" class="btn small">Low Vol</button>
+          <button id="volMed" class="btn small">Med Vol</button>
+          <button id="volHigh" class="btn small">High Vol</button>
+        </div>
+      </div>
+
+      <div>
+        <label>How to play</label>
+        <div style="font-size:0.9rem;color:rgba(255,255,255,0.75)">
+          Players take turns. On a match, the same player goes again and scores a point. First to most pairs when time ends or when all pairs matched wins.
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<!-- Setup Modal -->
+<div id="setupModal" class="modal" style="display:none">
+  <div class="dialog">
+    <h2>Game Setup</h2>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px">
+      <div style="flex:1;min-width:220px">
+        <label>Choose Mode</label>
+        <div class="options">
+          <label><input type="radio" name="setupMode" value="8"> 8 flips (4 pairs)</label>
+          <label><input type="radio" name="setupMode" value="16" checked> 16 flips (8 pairs)</label>
+        </div>
+
+        <label style="margin-top:10px">Choose Timer</label>
+        <input id="setupTimer" type="number" class="small-input" min="10" max="600" value="60" />
+        <div class="time-note">Default values: 30s for 8 flips, 60s for 16 flips.</div>
+      </div>
+
+      <div style="flex:1;min-width:220px">
+        <label>Background</label>
+        <div class="bg-previews" id="setupBgPreview">
+          <div class="bg-swatch" data-bg="solid:#071124" style="background:linear-gradient(180deg,#071124,#041021)"></div>
+          <div class="bg-swatch" data-bg="solid:#0a1f2d" style="background:linear-gradient(180deg,#0a1f2d,#02202a)"></div>
+          <div class="bg-swatch" data-bg="pattern:geo" style="background:repeating-linear-gradient(45deg,#0b122033 0 10px,#07102000 10px 20px)"></div>
+          <div class="bg-swatch" data-bg="pattern:radial" style="background:radial-gradient(circle at 20% 20%, rgba(99,102,241,0.12), transparent 20%), linear-gradient(180deg,#031424,#041426)"></div>
+          <div class="bg-swatch" data-bg="clear">Default</div>
+        </div>
+        <div style="margin-top:8px">
+          <input id="setupBgUpload" type="file" accept="image/*" />
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end">
+      <button id="cancelSetup" class="btn">Cancel</button>
+      <button id="startGameBtn" class="btn primary">Start Game</button>
+    </div>
+  </div>
+</div>
+
+<!-- Result -->
+<div id="result" class="result">
+  <div class="result-card">
+    <h2 id="resultTitle">Game Over</h2>
+    <p id="resultText"></p>
+    <div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
+      <button id="playAgain" class="btn primary">Play Again</button>
+      <button id="closeResult" class="btn">Close</button>
+    </div>
+  </div>
+</div>
+
+<footer>Made for you — Memory Flip Battle. Upload your background, set time, and go! </footer>
+
+<script>
+/* ===========================
+   Setup data & utilities
+   =========================== */
+const emojisPool = ['🍎','🍌','🍇','🍉','🍒','🍓','🥝','🍍','🍑','🍋','🍊','🍏','🫐','🥥','🍐','🥭','🌽','🥕','🥑','🍅'];
+let state = {
+  mode: 16, // 8 or 16 cards
+  pairs: 8,
+  timeLeft: 60,
+  timerInterval: null,
+  currentPlayer: 0, // 0 or 1
+  scores: [0,0],
+  flipped: [],
+  matchedPairs: 0,
+  cardsData: [],
+  allowClick: true,
+  muted: false,
+  volume: 0.4,
+  bgUploadUrl: null
+};
+
+const gridEl = document.getElementById('grid');
+const timerDisplay = document.getElementById('timerDisplay');
+const pairsLeftEl = document.getElementById('pairsLeft');
+const p1scoreEl = document.getElementById('p1score');
+const p2scoreEl = document.getElementById('p2score');
+const player1El = document.getElementById('player1');
+const player2El = document.getElementById('player2');
+const setupModal = document.getElementById('setupModal');
+const resultEl = document.getElementById('result');
+const resultTitle = document.getElementById('resultTitle');
+const resultText = document.getElementById('resultText');
+const muteToggle = document.getElementById('muteToggle');
+const timeInput = document.getElementById('timeInput');
+const mode8Input = document.getElementById('mode8');
+const mode16Input = document.getElementById('mode16');
+const restartBtn = document.getElementById('restartBtn');
+
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+/* Sound helpers using simple oscillators (no external files) */
+function playTone(freq, type='sine', duration=0.12, vol=1){
+  if(state.muted) return;
+  try{
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.value = 0;
+    o.connect(g); g.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+    g.gain.linearRampToValueAtTime(vol * state.volume, now + 0.002);
+    o.start(now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    o.stop(now + duration + 0.02);
+  }catch(e){}
+}
+function playFlipSound(){ playTone(600,'triangle',0.08,0.9); }
+function playMatchSound(){ playTone(900,'sine',0.22,1.0); setTimeout(()=>playTone(700,'sine',0.12,0.8),80); }
+function playWinSound(){ playTone(1200,'sine',0.25,1.0); setTimeout(()=>playTone(1600,'sine',0.16,0.9),140); }
+
+/* ===========================
+   UI interactions
+   =========================== */
+document.getElementById('openSetup').addEventListener('click', ()=> {
+  // sync modal inputs
+  setupModal.style.display = 'flex';
+  document.querySelectorAll('input[name="setupMode"]').forEach(i => i.checked = (i.value == state.mode));
+  document.getElementById('setupTimer').value = state.timeLeft;
+});
+document.getElementById('cancelSetup').addEventListener('click', ()=> setupModal.style.display='none');
+
+document.getElementById('startGameBtn').addEventListener('click', ()=> {
+  const selectedMode = document.querySelector('input[name="setupMode"]:checked').value;
+  state.mode = Number(selectedMode);
+  state.pairs = state.mode / 2;
+  const t = Number(document.getElementById('setupTimer').value) || (state.mode===8?30:60);
+  state.timeLeft = Math.max(10, Math.min(600, t));
+  // apply optional bg upload from modal
+  const upload = document.getElementById('setupBgUpload');
+  if(upload.files && upload.files[0]){
+    const url = URL.createObjectURL(upload.files[0]);
+    applyBackground({type:'upload', url});
+    state.bgUploadUrl = url;
+  }
+  setupModal.style.display = 'none';
+  startNewGame();
+});
+
+document.getElementById('bgUpload').addEventListener('change', e=>{
+  if(e.target.files && e.target.files[0]){
+    const url = URL.createObjectURL(e.target.files[0]);
+    applyBackground({type:'upload', url});
+    state.bgUploadUrl = url;
+  }
+});
+document.getElementById('bgRemove').addEventListener('click', ()=>{
+  state.bgUploadUrl = null;
+  document.body.style.background = '';
+});
+
+document.querySelectorAll('.bg-swatch').forEach(el=>{
+  el.addEventListener('click', ()=> {
+    const bg = el.dataset.bg;
+    if(bg === 'clear'){
+      document.body.style.background = '';
+      return;
+    }
+    if(bg && bg.startsWith('solid:')){
+      const color = bg.split(':')[1];
+      applyBackground({type:'solid', value:color});
+    } else if(bg && bg.startsWith('pattern:geo')){
+      applyBackground({type:'pattern', value:'geo'});
+    } else if(bg && bg.startsWith('pattern:radial')){
+      applyBackground({type:'pattern', value:'radial'});
+    } else if(bg && bg.startsWith('solid:#071124')){
+      applyBackground({type:'solid', value:'#071124'});
+    }
+  });
+});
+
+function applyBackground(desc){
+  if(desc.type === 'upload'){
+    document.body.style.background = `url('${desc.url}') center/cover no-repeat`;
+  } else if(desc.type === 'solid'){
+    document.body.style.background = desc.value;
+  } else if(desc.type === 'pattern'){
+    if(desc.value === 'geo'){
+      document.body.style.background = 'repeating-linear-gradient(45deg,#0b1220 0 10px,#07102000 10px 20px), linear-gradient(180deg,#071124,#041021)';
+      document.body.style.backgroundSize = 'auto';
+    } else {
+      document.body.style.background = 'radial-gradient(circle at 20% 20%, rgba(99,102,241,0.12), transparent 20%), linear-gradient(180deg,#031424,#041426)';
+    }
+  }
+}
+
+/* volume controls */
+document.getElementById('volLow').addEventListener('click', ()=> state.volume = 0.18);
+document.getElementById('volMed').addEventListener('click', ()=> state.volume = 0.45);
+document.getElementById('volHigh').addEventListener('click', ()=> state.volume = 0.75);
+
+muteToggle.addEventListener('change', (e)=> {
+  state.muted = e.target.checked;
+});
+
+/* quick utilities */
+function fmtTime(s){
+  const mm = Math.floor(s/60).toString().padStart(2,'0');
+  const ss = Math.floor(s%60).toString().padStart(2,'0');
+  return `${mm}:${ss}`;
+}
+
+/* ===========================
+   Game logic
+   =========================== */
+
+function generateCards(pairs){
+  const pool = shuffle([...emojisPool]);
+  const chosen = pool.slice(0,pairs);
+  const cards = shuffle([ ...chosen, ...chosen ]);
+  return cards;
+}
+function shuffle(arr){
+  for(let i=arr.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [arr[i],arr[j]] = [arr[j],arr[i]];
+  }
+  return arr;
+}
+
+function startNewGame(){
+  // reset state
+  state.scores = [0,0];
+  state.currentPlayer = 0;
+  state.matchedPairs = 0;
+  state.flipped = [];
+  state.allowClick = true;
+  state.cardsData = generateCards(state.pairs);
+  p1scoreEl.textContent = '0';
+  p2scoreEl.textContent = '0';
+  updateActivePlayerUI();
+  pairsLeftEl.textContent = state.pairs;
+  // set grid columns based on mode (for 8 cards: 4x2 ; for 16: 4x4)
+  if(state.mode === 8){
+    gridEl.style.gridTemplateColumns = 'repeat(4, var(--card-size))';
+  } else {
+    gridEl.style.gridTemplateColumns = 'repeat(4, var(--card-size))';
+  }
+  // set timer input display
+  document.getElementById('timeInput').value = state.timeLeft;
+  clearInterval(state.timerInterval);
+  renderBoard();
+  startTimer();
+}
+
+/* render */
+function renderBoard(){
+  gridEl.innerHTML = '';
+  state.cardsData.forEach((symbol, idx) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.index = idx;
+    // responsive card size: smaller on narrow screens
+    card.style.setProperty('--card-index', idx);
+    const inner = document.createElement('div');
+    inner.className = 'inner';
+    const front = document.createElement('div'); front.className='face front'; front.innerHTML = '<div style="font-size:0.95rem">?</div>';
+    const back = document.createElement('div'); back.className='face back'; back.textContent = symbol;
+    inner.appendChild(front); inner.appendChild(back);
+    card.appendChild(inner);
+
+    card.addEventListener('click', onCardClick);
+    gridEl.appendChild(card);
+  });
+}
+
+/* click handler */
+function onCardClick(e){
+  if(!state.allowClick) return;
+  const cardEl = e.currentTarget;
+  const idx = Number(cardEl.dataset.index);
+  // if already matched or flipped skip
+  if(cardEl.classList.contains('matched') || cardEl.classList.contains('flipped')) return;
+  flipCard(cardEl);
+}
+
+function flipCard(cardEl){
+  // start audio context on first user gesture (Safari etc)
+  if(audioCtx.state === 'suspended'){ audioCtx.resume().catch(()=>{}); }
+  // flip UI
+  cardEl.classList.add('flipped');
+  playFlipSound();
+  state.flipped.push(cardEl);
+  // prevent excessive clicks if two already flipped
+  if(state.flipped.length === 2){
+    state.allowClick = false;
+    const idxA = Number(state.flipped[0].dataset.index);
+    const idxB = Number(state.flipped[1].dataset.index);
+    const symA = state.cardsData[idxA];
+    const symB = state.cardsData[idxB];
+    if(symA === symB){
+      // matched
+      setTimeout(()=> {
+        state.flipped.forEach(c => { c.classList.add('matched'); c.style.pointerEvents = 'none'; });
+        state.scores[state.currentPlayer] += 1;
+        state.matchedPairs += 1;
+        p1scoreEl.textContent = state.scores[0];
+        p2scoreEl.textContent = state.scores[1];
+        pairsLeftEl.textContent = state.pairs - state.matchedPairs;
+        playMatchSound();
+        state.flipped = [];
+        state.allowClick = true;
+        // same player continues
+        if(state.matchedPairs === state.pairs){
+          // game complete
+          endGame('completed');
+        }
+      }, 420);
+    } else {
+      // not matched -> flip back, switch turn
+      setTimeout(()=> {
+        state.flipped.forEach(c => { c.classList.remove('flipped'); });
+        state.flipped = [];
+        // switch turn
+        state.currentPlayer = 1 - state.currentPlayer;
+        updateActivePlayerUI();
+        state.allowClick = true;
+      }, 700);
+    }
+  }
+}
+
+/* Timer */
+function startTimer(){
+  updateTimerDisplay();
+  clearInterval(state.timerInterval);
+  state.timerInterval = setInterval(()=> {
+    state.timeLeft -= 1;
+    if(state.timeLeft <= 0){
+      state.timeLeft = 0;
+      updateTimerDisplay();
+      clearInterval(state.timerInterval);
+      endGame('time');
+    } else {
+      updateTimerDisplay();
+    }
+  }, 1000);
+}
+function updateTimerDisplay(){ timerDisplay.textContent = fmtTime(state.timeLeft); }
+
+/* End game */
+function endGame(reason){
+  state.allowClick = false;
+  clearInterval(state.timerInterval);
+  let title = 'Game Over';
+  let text = '';
+  if(reason === 'time'){
+    title = 'Time Up!';
+    const s0 = state.scores[0], s1 = state.scores[1];
+    if(s0 === s1) text = `It's a tie: ${s0} — ${s1}`;
+    else if(s0 > s1) text = `Player 1 wins ${s0} — ${s1}`;
+    else text = `Player 2 wins ${s1} — ${s0}`;
+  } else if(reason === 'completed'){
+    title = 'All Pairs Found!';
+    const s0 = state.scores[0], s1 = state.scores[1];
+    if(s0 === s1) text = `Tie: ${s0} — ${s1}`;
+    else if(s0 > s1) text = `Player 1 wins ${s0} — ${s1}`;
+    else text = `Player 2 wins ${s1} — ${s0}`;
+  } else {
+    title = 'Finished';
+    text = 'Good game!';
+  }
+  resultTitle.textContent = title;
+  resultText.textContent = text;
+  resultEl.classList.add('visible');
+  if(!state.muted) playWinSound();
+}
+
+/* UI helpers */
+function updateActivePlayerUI(){
+  if(state.currentPlayer === 0){
+    player1El.classList.add('active'); player2El.classList.remove('active');
+  } else {
+    player2El.classList.add('active'); player1El.classList.remove('active');
+  }
+}
+
+/* Buttons */
+document.getElementById('playAgain').addEventListener('click', ()=> {
+  resultEl.classList.remove('visible');
+  startNewGame();
+});
+document.getElementById('closeResult').addEventListener('click', ()=> {
+  resultEl.classList.remove('visible');
+});
+document.getElementById('restartBtn').addEventListener('click', ()=> startNewGame());
+
+/* hint: briefly reveal unmatched cards then hide */
+document.getElementById('hintBtn').addEventListener('click', ()=> {
+  // reveal all unmatched briefly
+  if(!state.allowClick) return;
+  const all = Array.from(gridEl.children);
+  all.forEach(c => { if(!c.classList.contains('matched')) c.classList.add('flipped'); });
+  setTimeout(()=> {
+    all.forEach(c => { if(!c.classList.contains('matched')) c.classList.remove('flipped'); });
+  }, 700);
+});
+
+/* shuffle remaining unmatched cards positions */
+document.getElementById('shuffleBtn').addEventListener('click', ()=> {
+  if(!state.allowClick) return;
+  // shuffle the state.cardsData for unmatched indices, keep matched in place
+  const unmatchedSymbols = [];
+  const children = Array.from(gridEl.children);
+  children.forEach((c,i) => {
+    if(!c.classList.contains('matched')) {
+      unmatchedSymbols.push(state.cardsData[i]);
+    }
+  });
+  shuffle(unmatchedSymbols);
+  let k=0;
+  children.forEach((c,i) => {
+    if(!c.classList.contains('matched')) {
+      state.cardsData[i] = unmatchedSymbols[k++];
+      c.querySelector('.back').textContent = state.cardsData[i];
+    }
+  });
+});
+
+/* setup to set mode quickly from right panel */
+document.getElementById('mode8')?.addEventListener('change', ()=> {
+  if(document.getElementById('mode8').checked){
+    state.mode = 8; state.pairs = 4;
+    document.getElementById('timeInput').value = 30;
+  }
+});
+document.getElementById('mode16')?.addEventListener('change', ()=> {
+  if(document.getElementById('mode16').checked){
+    state.mode = 16; state.pairs = 8;
+    document.getElementById('timeInput').value = 60;
+  }
+});
+/* apply time input to state (when user changes) */
+document.getElementById('timeInput').addEventListener('change', (e)=> {
+  const v = Number(e.target.value) || (state.mode===8?30:60);
+  state.timeLeft = Math.max(5, Math.min(600, v));
+});
+
+/* handle setup modal preview background clicks (clone behavior) */
+document.querySelectorAll('#setupBgPreview .bg-swatch').forEach(el=>{
+  el.addEventListener('click', ()=> {
+    const bg = el.dataset.bg;
+    if(bg === 'clear'){
+      document.body.style.background = '';
+      return;
+    }
+    if(bg && bg.startsWith('solid:')){
+      applyBackground({type:'solid', value:bg.split(':')[1]});
+    } else if(bg && bg.startsWith('pattern:geo')){
+      applyBackground({type:'pattern', value:'geo'});
+    } else if(bg && bg.startsWith('pattern:radial')){
+      applyBackground({type:'pattern', value:'radial'});
+    }
+  });
+});
+
+/* setupBgUpload to set preview background on choose */
+document.getElementById('setupBgUpload').addEventListener('change', (e)=> {
+  if(e.target.files && e.target.files[0]){
+    const url = URL.createObjectURL(e.target.files[0]);
+    applyBackground({type:'upload', url});
+    state.bgUploadUrl = url;
+  }
+});
+
+/* close modal when clicking outside dialog */
+setupModal.addEventListener('click', (ev)=> {
+  if(ev.target === setupModal) setupModal.style.display='none';
+});
+
+/* start automatically on load with default settings */
+window.addEventListener('load', ()=> {
+  // set default suggested timer
+  timeInput.value = state.timeLeft;
+  // initial card sizing: adjust CSS variable for smaller screens
+  const small = Math.min(window.innerWidth, window.innerHeight);
+  const size = Math.max(64, Math.min(120, Math.floor(small/6)));
+  document.documentElement.style.setProperty('--card-size', size + 'px');
+  // initial mode UI check
+  if(state.mode === 8) document.getElementById('mode8').checked = true;
+  else document.getElementById('mode16').checked = true;
+  startNewGame();
+});
+
+/* responsive resize adjust card size */
+window.addEventListener('resize', ()=> {
+  const small = Math.min(window.innerWidth, window.innerHeight);
+  const size = Math.max(62, Math.min(120, Math.floor(small/6)));
+  document.documentElement.style.setProperty('--card-size', size + 'px');
+});
+
+</script>
+</body>
+</html>
